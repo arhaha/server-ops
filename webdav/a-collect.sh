@@ -3,12 +3,11 @@
 # a-collect.sh —— 在 A 服务器上运行，收集 WebDAV 迁移所需的全部材料
 #
 # 用法：
-#   bash <(curl -Ls .../webdav/a-collect.sh)              收集（默认，只读）
-#   bash <(curl -Ls .../webdav/a-collect.sh) stop-write   切换时刻：停写
-#   bash <(curl -Ls .../webdav/a-collect.sh) restore      后悔了：回滚配置
-#   bash a-collect.sh [stop-write|restore]                已落盘到本地时的写法
+#   bash <(curl -Ls .../webdav/a-collect.sh)
+#   bash a-collect.sh
 #
-# 默认模式全程只读，只往 /root/dav-export 写文件。
+# 全程只读：不改 nginx 任何配置，只往 /root/dav-export 写文件。
+# 可以反复跑，每次覆盖上一次的导出包。
 # 路径可交互填写，直接回车就用默认值。
 # ============================================================================
 set -euo pipefail
@@ -20,7 +19,6 @@ HTPASSWD_DEFAULT="/mnt/data/pw/.obsidian"
 # -----------------------------------------------------
 
 OUT="/root/dav-export"
-MODE="${1:-collect}"
 
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 info() { printf '   %s\n' "$*"; }
@@ -41,21 +39,8 @@ ask() {
   printf -v "$var" '%s' "${val:-$def}"
 }
 
-# 必填项：空值会一直问，非终端直接报错
-ask_required() {
-  local prompt="$1" var="$2" val=""
-  [ -t 0 ] || die "缺少「$prompt」，当前不是交互终端，请用参数提供"
-  while :; do
-    printf '   %s: ' "$prompt" >&2
-    read -r val || die "没有读到输入"
-    [ -n "$val" ] && break
-    printf '   不能为空，请重新输入\n' >&2
-  done
-  printf -v "$var" '%s' "$val"
-}
-
 # ============================================================================
-say "1/5 确认路径（直接回车用默认值）"
+say "1/4 确认路径（直接回车用默认值）"
 # ============================================================================
 ask "数据目录"       "$DAV_DIR_DEFAULT"  DAV_DIR
 ask "nginx 配置文件" "$CONF_DEFAULT"     CONF
@@ -72,7 +57,7 @@ info "数据目录   $DAV_DIR"
 info "配置文件   $CONF"
 info "密码文件   $HTPASSWD"
 
-if [ -t 0 ] && [ "$MODE" = "collect" ]; then
+if [ -t 0 ]; then
   printf '\n   确认无误，开始收集？[Y/n]: ' >&2
   read -r ans || ans=""
   case "${ans:-Y}" in
@@ -81,7 +66,7 @@ if [ -t 0 ] && [ "$MODE" = "collect" ]; then
 fi
 
 # ============================================================================
-say "2/5 读取 nginx 与目录信息"
+say "2/4 读取 nginx 与目录信息"
 # ============================================================================
 WORKER="$(ps -eo user,comm | awk '$2=="nginx"{print $1; exit}')"
 WORKER="${WORKER:-www-data}"
@@ -107,7 +92,7 @@ if [ "$FILE_COUNT" -eq 0 ]; then
 fi
 
 # ============================================================================
-say "3/5 打包配置文件与密码文件"
+say "3/4 打包配置文件与密码文件"
 # ============================================================================
 mkdir -p "$OUT"
 STAGE="$(mktemp -d)"
@@ -135,7 +120,7 @@ info "已生成 $OUT/dav-export.tgz"
 tar tzf "$OUT/dav-export.tgz" | sed 's/^/   /'
 
 # ============================================================================
-say "4/5 检查 ssh 出站（B 需要用 ssh 进来拉数据）"
+say "4/4 检查 ssh 出站（B 需要用 ssh 进来拉数据）"
 # ============================================================================
 info "监听中的 ssh 端口："
 if ss -lntp 2>/dev/null | grep -qE ':(22|2222)\b'; then
@@ -144,56 +129,24 @@ else
   info "   （没看到 22 或 2222，确认 sshd 是否在跑）"
 fi
 
-# ============================================================================
-if [ "$MODE" = "stop-write" ]; then
-  say "5/5 停掉写入（把 dav_methods 注释掉）"
-  BACKUP="$OUT/webdav.conf.bak.$(date +%F-%H%M)"
-  cp "$CONF" "$BACKUP"
-  info "已备份到 $BACKUP"
-
-  if grep -qE '^[[:space:]]*dav_methods' "$CONF"; then
-    sed -i 's/^\([[:space:]]*\)dav_methods/\1#dav_methods/' "$CONF"
-    info "已注释 dav_methods"
-  else
-    info "dav_methods 已经是注释状态，跳过"
-  fi
-
-  nginx -t || die "配置检查失败，请手动恢复：cp $BACKUP $CONF"
-  systemctl reload nginx
-  info "nginx 已 reload，现在只读"
-
-  printf '\n验证停写（应返回 405 或 403）：\n'
-  printf '   curl -u <用户名>:<密码> -T /etc/hostname http://127.0.0.1/ -o /dev/null -w "%%{http_code}\\n"\n'
-
-elif [ "$MODE" = "restore" ]; then
-  say "5/5 从最近一次备份恢复配置"
-  LAST="$(ls -1t "$OUT"/webdav.conf.bak.* 2>/dev/null | head -1 || true)"
-  [ -n "$LAST" ] || die "$OUT 下没有备份文件"
-  cp "$LAST" "$CONF"
-  info "已从 $LAST 恢复"
-  nginx -t && systemctl reload nginx
-  info "nginx 已 reload，写入恢复"
-
-else
-  say "5/5 完成（未改动任何运行中的配置）"
-fi
-
-# ============================================================================
 cat <<EOF
 
 ------------------------------------------------------------------
-下一步，在 B 服务器上执行：
+收集完成，nginx 一行配置都没动，服务照常运行。
 
-  bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-native.sh)
-  或
-  bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-docker.sh)
+下一步在 B 服务器上执行（三选一）：
 
-脚本会问 A 的地址和端口，数据包会自动从 A 拉。
+  B 已有 WebDAV，只搬文件：
+    bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-sync.sh)
 
-切换时刻回到 A 执行：
+  B 有 nginx，新建实例：
+    bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-native.sh)
 
-  bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write
+  B 有 docker，新建容器：
+    bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-docker.sh)
 
-确认 B 一切正常、七天后再清理 A 的数据。
+迁移可以分几次做：先同步一遍、验证没问题，再改入口，
+改完入口之后在 B 上再跑一次增量，把中间新传的文件补过来。
+A 不需要停写，也不需要停服务。
 ------------------------------------------------------------------
 EOF

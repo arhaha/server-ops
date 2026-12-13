@@ -43,13 +43,12 @@ bash <(curl -Ls URL)       # 正常
 
 代价是 `<(...)` 只有 bash 支持，`sh` 下不可用。所以调用时显式写 `bash`，不要写 `sh`。
 
-## 带子命令
+## 带参数
 
-进程替换后面可以直接跟参数，会作为 `$1` 传进去：
+进程替换后面可以直接跟参数，会按位置传进脚本：
 
 ```bash
-bash <(curl -Ls .../a-collect.sh) stop-write    # 切换时刻：停写
-bash <(curl -Ls .../a-collect.sh) restore       # 后悔了：回滚配置
+bash <(curl -Ls .../b-sync.sh) 10.0.0.5 22 /data/dav
 ```
 
 ## 想先看再跑
@@ -80,7 +79,7 @@ bash <(curl -Ls -H "Authorization: token $TOKEN" \
 
 ## 落盘再跑
 
-需要反复执行时（比如 `stop-write` 要跑两次），先存下来省事：
+需要反复执行时（比如 `b-sync.sh` 要跑好几遍补增量），先存下来省事：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh \
@@ -145,14 +144,18 @@ bash b-docker.sh 10.0.0.5 ugeek/webdav:latest 22 8081 8080 /data/dav
 2. **`dav2-compose.yml` 不入库**。里面有明文密码。
 3. **脚本保持 LF**。`.gitattributes` 里有 `*.sh text eol=lf`，别删。
 
-## 切换顺序
+## 迁移怎么走
 
 ```
-A 停写（a-collect.sh stop-write）
-  → B 补最后一批（rsync 带 --delete）
-  → B 验收三条 curl
+A 收集（a-collect.sh，只读）
+  → B 同步或建实例（b-sync / b-native / b-docker）
+  → B 验收：能列、能写、能删
+  → 再跑一次增量（只传有差异的，几十秒）
   → 改 DNS 或反代指向 B
-  → A 数据留只读 7 天再清理
+  → 切完再跑一次，把切换期间落到 A 的新文件补过来
+  → A 的数据留几天再清
 ```
 
-反了这个顺序就是两边都有新数据，之后分不清哪份是正本。
+**A 全程不用停写、不用停服务。** 迁移是拷贝，不是割接——第一次没搬全就再跑一次，rsync 只传有差异的文件。
+
+唯一要留意的是最后一步：改完入口之后要再补一次，否则切换那一刻正在上传的文件会留在 A 上。那是几个文件的事，重传一遍即可。

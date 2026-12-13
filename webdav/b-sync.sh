@@ -10,6 +10,9 @@
 #
 # 做的事：ssh 读 A 的 INFO.txt → 确认两边路径 → rsync 数据 → 核对文件数
 # 不做的：不装模块、不写 nginx 配置、不动密码文件、不重启任何服务
+#
+# 不需要在 A 上停写。rsync 只传有差异的文件，可以反复跑，
+# 跑的过程中有人往里写也没关系，下一次增量会补上。
 # ============================================================================
 set -euo pipefail
 
@@ -193,7 +196,9 @@ fi
 cat <<EOF
 
 ------------------------------------------------------------------
-同步完成，没有改动任何配置或密码文件。
+同步完成，没有改动任何配置或密码文件，A 也一直在正常服务。
+
+本脚本可以反复跑，每次只传有差异的文件。
 
 建议现在做两件事：
   1. 用现有账号连一下 B 的 WebDAV，确认能看到新文件
@@ -203,11 +208,10 @@ cat <<EOF
   容器里看到的属主可能是数字而不是用户名，属主已按宿主目录的 $OWNER_NAME 对齐。
   若写入仍报 500，检查容器用户的 uid 与宿主是否一致。
 
-切换（可选，如果 A 要下线）：
-  1. 回 A 停写：
-     bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write
-  2. 回 B 再同步一次（建议带 --delete）：
-     bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-sync.sh) $A_IP $A_SSH_PORT $B_DIR --delete
-  3. 改 DNS 或反代指向 B
+A 要下线时：
+  1. 改 DNS 或反代指向 B
+  2. 改完之后再跑一次，把切换期间落到 A 的新文件补过来：
+     bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-sync.sh) $A_IP $A_SSH_PORT $B_DIR
+  3. 确认无遗漏后，A 的数据可以先留几天再清
 ------------------------------------------------------------------
 EOF

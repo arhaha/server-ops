@@ -249,11 +249,11 @@ cat <<EOF
 
 再传一个 100M 以上的文件和一个中文名文件，都通过就可以切换了。
 
-切换顺序：
-  1. 回 A 停写：
-     bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write
-  2. 回 B 补最后一批：
-     rsync -aHAX --chown=$WORKER:$WORKER --delete -e "$SSH_CMD" root@$A_IP:$A_DIR/ $B_DIR/
-  3. 改 DNS 或反代指向 B，端口 $LOCAL_PORT 换成正式入口
+A 要下线时：
+  1. 改 DNS 或反代指向 B，端口 $LOCAL_PORT 换成正式入口
+  2. 改完之后再补一次增量，把切换期间的新文件拉过来：
+     rsync -aHAX --chown=$WORKER:$WORKER -e "$SSH_CMD" root@$A_IP:$A_DIR/ $B_DIR/
+  3. 确认无遗漏后，A 的数据先留几天再清
+  A 不需要停写，也不需要停服务
 ------------------------------------------------------------------
 EOF

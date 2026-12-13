@@ -242,13 +242,12 @@ cat <<EOF
   echo x > /tmp/t && curl -u dav:密码 -T /tmp/t http://127.0.0.1:$HOST_PORT/t.txt -o /dev/null -w '%{http_code}\n'   # 201
   curl -u dav:密码 -X DELETE http://127.0.0.1:$HOST_PORT/t.txt -o /dev/null -w '%{http_code}\n'   # 204
 
-切换顺序：
-  1. 回 A 停写：
-     bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write
-     （A 是 Docker 起的就改成 docker stop 对应容器）
-  2. 回 B 补最后一批：
-     rsync -aHAX --delete -e "$SSH_CMD" root@$A_IP:$A_DIR/ $B_DIR/
+A 要下线时：
+  1. 改 DNS 或反代指向 B
+  2. 改完之后再补一次增量，把切换期间的新文件拉过来：
+     rsync -aHAX -e "$SSH_CMD" root@$A_IP:$A_DIR/ $B_DIR/
      chown -R $UID_GID $B_DIR
-  3. 改 DNS 或反代指向 B
+  3. 确认无遗漏后，A 的数据先留几天再清
+  A 不需要停写，也不需要停服务
 ------------------------------------------------------------------
 EOF
