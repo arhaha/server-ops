@@ -1,0 +1,6 @@
+# 全仓库文本一律 LF：Windows 上检出也不会变 CRLF
+# 脚本带 \r 到 Linux 会在 shebang 处报 "bash\r: No such file or directory"
+* text=auto eol=lf
+
+# 脚本再显式声明一次，防止将来有人改上面那行
+*.sh text eol=lf
