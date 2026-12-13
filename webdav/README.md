@@ -1,16 +1,27 @@
 # webdav
 
-把 nginx 上的 WebDAV 从一台服务器迁到另一台。三个独立脚本，各自单文件就能跑，不用 clone，也不用 chmod。
+把 nginx 上的 WebDAV 从一台服务器迁到另一台。四个独立脚本，各自单文件就能跑，不用 clone，也不用 chmod。
+
+## 先选模式
+
+| B 的现状 | 用哪个 | 会动什么 |
+|---|---|---|
+| **已有 WebDAV 在跑**，只想把文件放进去 | `b-sync.sh` | 只写数据文件。不装模块、不写配置、不动密码、不重启服务 |
+| 装了 nginx 但没配 WebDAV | `b-native.sh` | 装 dav-ext、新建一个独立站点、拉数据 |
+| 装了 Docker 但没起 WebDAV | `b-docker.sh` | 拉镜像、起容器、拉数据 |
+
+第三种情况最容易判断错：**B 上已经有 WebDAV 服务、数据目录和账号，就不要用后两个**。`b-native.sh` / `b-docker.sh` 会新建一套实例（新端口、新密码文件、新配置），在已有服务旁边多出一个谁也不用的副本。
 
 ## 直接跑
 
 ```bash
-# A 服务器：收集（全程只读）
+# A 服务器：收集（全程只读，可选，但能让 B 自动知道 A 的路径和数据量）
 bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh)
 
-# B 服务器：二选一
-bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-native.sh)
-bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-docker.sh)
+# B 服务器：三选一
+bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-sync.sh)     # B 已有 WebDAV
+bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-native.sh)   # 用 nginx 新建
+bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-docker.sh)   # 用 Docker 新建
 ```
 
 都要 root：
@@ -84,31 +95,40 @@ bash /root/a-collect.sh
 | 文件 | 在哪跑 | 会问什么 | 干什么 |
 |---|---|---|---|
 | `a-collect.sh` | A | 数据目录、配置文件、密码文件（都有默认值） | 检查、统计、打包成 `dav-export.tgz`，默认只读 |
-| `b-native.sh` | B（有 nginx） | A 的地址、A 的 SSH 端口、B 的端口、B 的数据目录 | 装 dav-ext、起独立站点、rsync 拉数据 |
-| `b-docker.sh` | B（有 docker） | A 的地址、镜像名、A 的 SSH 端口、端口、容器内端口、B 的数据目录 | 起容器、拉数据、对齐 uid |
+| `b-sync.sh` | B（已有 WebDAV） | A 的地址、SSH 端口、B 的数据目录、是否镜像删除 | 只 rsync 数据文件，其余一概不碰 |
+| `b-native.sh` | B（有 nginx） | A 的地址、SSH 端口、B 的端口、B 的数据目录 | 装 dav-ext、起独立站点、rsync 拉数据 |
+| `b-docker.sh` | B（有 docker） | A 的地址、镜像名、SSH 端口、端口、容器内端口、B 的数据目录 | 起容器、拉数据、对齐 uid |
 
-`b-*.sh` 会读 A 打包里的 `INFO.txt`，数据量、文件数、运行用户、**A 的原始路径**都自动取。B 的数据目录留空就沿用 A 的；填了就用你指定的，配置和 compose 卷都会跟着指向那里。
+`b-*.sh` 会读 A 打包里的 `INFO.txt`，数据量、文件数、运行用户、**A 的原始路径**都自动取。B 的数据目录留空就沿用 A 的；填了就用你指定的。
+
+`b-sync.sh` 读不到 `INFO.txt` 也能跑（A 上没跑过 `a-collect.sh` 时），只是 A 的路径要你手填。
 
 ## 参数对照
 
-两个 B 脚本的位置参数，按顺序对应提问：
+位置参数按顺序对应提问：
 
-| 位置 | `b-native.sh` | `b-docker.sh` |
-|---|---|---|
-| 1 | A 的 IP | A 的 IP |
-| 2 | A 的 SSH 端口（默认 22） | 镜像名:tag |
-| 3 | B 的端口（默认 8081） | A 的 SSH 端口（默认 22） |
-| 4 | B 的数据目录 | B 的端口（默认 8081） |
-| 5 | — | 容器内端口（默认 8080） |
-| 6 | — | B 的数据目录 |
+| 位置 | `b-sync.sh` | `b-native.sh` | `b-docker.sh` |
+|---|---|---|---|
+| 1 | A 的 IP | A 的 IP | A 的 IP |
+| 2 | A 的 SSH 端口 | A 的 SSH 端口 | 镜像名:tag |
+| 3 | B 的数据目录 | B 的端口 | A 的 SSH 端口 |
+| 4 | `--delete` | B 的数据目录 | B 的端口 |
+| 5 | — | — | 容器内端口 |
+| 6 | — | — | B 的数据目录 |
 
-A 的 SSH 端口不是 22 时（换过端口、走跳板机映射），就在这一位填实际值，脚本里的 rsync 和 scp 都会跟着用它。
+`b-sync.sh` 的第 4 位是开关不是值，写 `--delete` 才启用镜像删除，不写就是只增不删。
+
+A 的 SSH 端口不是 22 时（换过端口、走跳板机映射），在这一位填实际值，脚本里的 rsync 和 scp 都会跟着用它。
 
 ## 非交互执行
 
 参数直接给，脚本不会提问：
 
 ```bash
+bash b-sync.sh 10.0.0.5                          # 只给 IP，其余全问
+bash b-sync.sh 10.0.0.5 22 /data/dav             # 全给，只增不删
+bash b-sync.sh 10.0.0.5 22 /data/dav --delete    # 全给，B 与 A 完全一致
+
 bash b-native.sh 10.0.0.5                        # 只给 IP，其余全问
 bash b-native.sh 10.0.0.5 22                     # A 走 22
 bash b-native.sh 10.0.0.5 2222 8081 /data/dav    # 全给，不问
