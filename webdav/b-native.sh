@@ -230,7 +230,7 @@ cat <<EOF
 再传一个 100M 以上的文件和一个中文名文件，都通过就可以切换了。
 
 切换顺序：
-  1. 回 A 执行：bash a-collect.sh stop-write
+  1. 回 A 执行：bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write
   2. 回 B 补最后一批：
      rsync -aHAX --chown=$WORKER:$WORKER --delete -e ssh root@$A_IP:$DAV_DIR/ $DAV_DIR/
   3. 改 DNS 或反代指向 B，端口 $PORT 换成正式入口

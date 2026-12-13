@@ -2,11 +2,11 @@
 # ============================================================================
 # a-collect.sh —— 在 A 服务器上运行，收集 WebDAV 迁移所需的全部材料
 #
-# 用法（三选一）：
-#   bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh)
-#   bash a-collect.sh
-#   bash a-collect.sh stop-write      # 切换时刻：停写
-#   bash a-collect.sh restore         # 后悔了：回滚配置
+# 用法：
+#   bash <(curl -Ls .../webdav/a-collect.sh)              收集（默认，只读）
+#   bash <(curl -Ls .../webdav/a-collect.sh) stop-write   切换时刻：停写
+#   bash <(curl -Ls .../webdav/a-collect.sh) restore      后悔了：回滚配置
+#   bash a-collect.sh [stop-write|restore]                已落盘到本地时的写法
 #
 # 默认模式全程只读，只往 /root/dav-export 写文件。
 # 路径可交互填写，直接回车就用默认值。
@@ -192,7 +192,7 @@ cat <<EOF
 
 切换时刻回到 A 执行：
 
-  bash a-collect.sh stop-write
+  bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write
 
 确认 B 一切正常、七天后再清理 A 的数据。
 ------------------------------------------------------------------

@@ -212,7 +212,7 @@ cat <<EOF
   curl -u dav:密码 -X DELETE http://127.0.0.1:$HOST_PORT/t.txt -o /dev/null -w '%{http_code}\n'   # 204
 
 切换顺序：
-  1. 回 A 停写：bash a-collect.sh stop-write（Docker 装的 A 改成 docker stop 容器）
+  1. 回 A 停写：bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh) stop-write（Docker 装的 A 改成 docker stop 容器）
   2. 回 B 补最后一批：
      rsync -aHAX --delete -e ssh root@$A_IP:$DAV_DIR/ $DAV_DIR/
      chown -R $UID_GID $DAV_DIR
