@@ -2,20 +2,22 @@
 # ============================================================================
 # a-collect.sh —— 在 A 服务器上运行，收集 WebDAV 迁移所需的全部材料
 #
-# 用法：
-#   ./a-collect.sh              只收集，不改任何运行中的配置
-#   ./a-collect.sh stop-write   收集 + 停掉写入（切换时刻用）
-#   ./a-collect.sh restore      从备份恢复配置（停写后悔了）
+# 用法（三选一）：
+#   bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/a-collect.sh)
+#   bash a-collect.sh
+#   bash a-collect.sh stop-write      # 切换时刻：停写
+#   bash a-collect.sh restore         # 后悔了：回滚配置
 #
-# 只读操作：收集模式不改动 nginx 任何配置，只往 /root/dav-export 写文件。
+# 默认模式全程只读，只往 /root/dav-export 写文件。
+# 路径可交互填写，直接回车就用默认值。
 # ============================================================================
 set -euo pipefail
 
-# ---------- 按实际情况修改这三行 ----------
-DAV_DIR="/mnt/data/www/webdav"
-CONF="/etc/nginx/conf.d/webdav.conf"
-HTPASSWD="/mnt/data/pw/.obsidian"
-# ------------------------------------------
+# ---------- 默认值（交互时直接回车即用这些） ----------
+DAV_DIR_DEFAULT="/mnt/data/www/webdav"
+CONF_DEFAULT="/etc/nginx/conf.d/webdav.conf"
+HTPASSWD_DEFAULT="/mnt/data/pw/.obsidian"
+# -----------------------------------------------------
 
 OUT="/root/dav-export"
 MODE="${1:-collect}"
@@ -24,19 +26,59 @@ say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 info() { printf '   %s\n' "$*"; }
 die()  { printf '\n\033[1m[错误]\033[0m %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || die "请用 root 运行（sudo ./a-collect.sh）"
+# 交互输入：$1 提示，$2 默认值，$3 接收结果的变量名
+# 非终端环境（管道、CI）自动用默认值，不会卡住
+ask() {
+  local prompt="$1" def="$2" var="$3" val=""
+  if [ -t 0 ]; then
+    if [ -n "$def" ]; then
+      printf '   %s [%s]: ' "$prompt" "$def" >&2
+    else
+      printf '   %s: ' "$prompt" >&2
+    fi
+    read -r val || val=""
+  fi
+  printf -v "$var" '%s' "${val:-$def}"
+}
+
+# 必填项：空值会一直问，非终端直接报错
+ask_required() {
+  local prompt="$1" var="$2" val=""
+  [ -t 0 ] || die "缺少「$prompt」，当前不是交互终端，请用参数提供"
+  while :; do
+    printf '   %s: ' "$prompt" >&2
+    read -r val || die "没有读到输入"
+    [ -n "$val" ] && break
+    printf '   不能为空，请重新输入\n' >&2
+  done
+  printf -v "$var" '%s' "$val"
+}
 
 # ============================================================================
-say "1/5 检查输入路径"
+say "1/5 确认路径（直接回车用默认值）"
 # ============================================================================
-[ -f "$CONF" ]     || die "配置文件不存在：$CONF"
-[ -f "$HTPASSWD" ] || die "密码文件不存在：$HTPASSWD（注意这是文件不是目录）"
-[ -d "$DAV_DIR" ]  || die "数据目录不存在：$DAV_DIR"
+ask "数据目录"       "$DAV_DIR_DEFAULT"  DAV_DIR
+ask "nginx 配置文件" "$CONF_DEFAULT"     CONF
+ask "密码文件"       "$HTPASSWD_DEFAULT" HTPASSWD
+
+[ "$(id -u)" -eq 0 ] || die "请用 root 运行（sudo bash ...）"
+[ -f "$CONF" ]       || die "配置文件不存在：$CONF"
+[ -f "$HTPASSWD" ]   || die "密码文件不存在：$HTPASSWD（注意这是文件，不是目录）"
+[ -d "$DAV_DIR" ]    || die "数据目录不存在：$DAV_DIR"
 command -v nginx >/dev/null || die "没找到 nginx 命令"
 
+printf '\n'
+info "数据目录   $DAV_DIR"
 info "配置文件   $CONF"
 info "密码文件   $HTPASSWD"
-info "数据目录   $DAV_DIR"
+
+if [ -t 0 ] && [ "$MODE" = "collect" ]; then
+  printf '\n   确认无误，开始收集？[Y/n]: ' >&2
+  read -r ans || ans=""
+  case "${ans:-Y}" in
+    [nN]*) die "已取消，什么都没改" ;;
+  esac
+fi
 
 # ============================================================================
 say "2/5 读取 nginx 与目录信息"
@@ -44,18 +86,16 @@ say "2/5 读取 nginx 与目录信息"
 WORKER="$(ps -eo user,comm | awk '$2=="nginx"{print $1; exit}')"
 WORKER="${WORKER:-www-data}"
 
-# 从配置里取出 root/alias 那一行，判断路径拼接方式
 LOC_LINE="$(grep -E '^[[:space:]]*(root|alias)[[:space:]]' "$CONF" | head -1 | sed 's/^[[:space:]]*//')"
 LOC_LINE="${LOC_LINE:-（配置里没找到 root/alias，需人工确认）}"
 
-# dav-ext 模块是否存在（决定 B 上必须装模块）
 if nginx -V 2>&1 | grep -qi 'dav.ext'; then HAS_EXT="yes"; else HAS_EXT="no"; fi
 
 info "nginx 运行用户   $WORKER"
 info "root/alias 配置  $LOC_LINE"
 info "dav-ext 模块     $HAS_EXT"
 
-# 数据量（目录大时会慢几秒）
+info "正在统计（目录大时要几秒）…"
 SIZE_BYTES="$(du -sb "$DAV_DIR" | cut -f1)"
 FILE_COUNT="$(find "$DAV_DIR" -type f | wc -l)"
 
@@ -98,7 +138,11 @@ tar tzf "$OUT/dav-export.tgz" | sed 's/^/   /'
 say "4/5 检查 ssh 出站（B 需要用 ssh 进来拉数据）"
 # ============================================================================
 info "监听中的 ssh 端口："
-ss -lntp 2>/dev/null | grep -E ':(22|2222)\b' | sed 's/^/   /' || info "   （没看到 22 或 2222，确认 sshd 是否在跑）"
+if ss -lntp 2>/dev/null | grep -qE ':(22|2222)\b'; then
+  ss -lntp 2>/dev/null | grep -E ':(22|2222)\b' | sed 's/^/   /'
+else
+  info "   （没看到 22 或 2222，确认 sshd 是否在跑）"
+fi
 
 # ============================================================================
 if [ "$MODE" = "stop-write" ]; then
@@ -140,16 +184,15 @@ cat <<EOF
 ------------------------------------------------------------------
 下一步，在 B 服务器上执行：
 
-  scp root@$(hostname -I 2>/dev/null | awk '{print $1}'):$OUT/dav-export.tgz /root/
+  bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-native.sh)
+  或
+  bash <(curl -Ls https://raw.githubusercontent.com/arhaha/server-ops/main/webdav/b-docker.sh)
 
-然后把 B 的迁移脚本跑起来（两种任选其一）：
-
-  原生 nginx：  ./b-native.sh <A的IP> 8081
-  Docker：      ./b-docker.sh <A的IP> <镜像名:tag> 8081
+脚本会问 A 的地址和端口，数据包会自动从 A 拉。
 
 切换时刻回到 A 执行：
 
-  ./a-collect.sh stop-write
+  bash a-collect.sh stop-write
 
 确认 B 一切正常、七天后再清理 A 的数据。
 ------------------------------------------------------------------
