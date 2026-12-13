@@ -84,18 +84,37 @@ bash /root/a-collect.sh
 | 文件 | 在哪跑 | 会问什么 | 干什么 |
 |---|---|---|---|
 | `a-collect.sh` | A | 数据目录、配置文件、密码文件（都有默认值） | 检查、统计、打包成 `dav-export.tgz`，默认只读 |
-| `b-native.sh` | B（有 nginx） | A 的地址、B 的端口 | 装 dav-ext、起独立站点、rsync 拉数据 |
-| `b-docker.sh` | B（有 docker） | A 的地址、镜像名、端口、容器内端口 | 起容器、拉数据、对齐 uid |
+| `b-native.sh` | B（有 nginx） | A 的地址、A 的 SSH 端口、B 的端口、B 的数据目录 | 装 dav-ext、起独立站点、rsync 拉数据 |
+| `b-docker.sh` | B（有 docker） | A 的地址、镜像名、A 的 SSH 端口、端口、容器内端口、B 的数据目录 | 起容器、拉数据、对齐 uid |
 
-`b-*.sh` 会读 A 打包里的 `INFO.txt`，数据量、文件数、运行用户都自动取，不用手填。
+`b-*.sh` 会读 A 打包里的 `INFO.txt`，数据量、文件数、运行用户、**A 的原始路径**都自动取。B 的数据目录留空就沿用 A 的；填了就用你指定的，配置和 compose 卷都会跟着指向那里。
+
+## 参数对照
+
+两个 B 脚本的位置参数，按顺序对应提问：
+
+| 位置 | `b-native.sh` | `b-docker.sh` |
+|---|---|---|
+| 1 | A 的 IP | A 的 IP |
+| 2 | A 的 SSH 端口（默认 22） | 镜像名:tag |
+| 3 | B 的端口（默认 8081） | A 的 SSH 端口（默认 22） |
+| 4 | B 的数据目录 | B 的端口（默认 8081） |
+| 5 | — | 容器内端口（默认 8080） |
+| 6 | — | B 的数据目录 |
+
+A 的 SSH 端口不是 22 时（换过端口、走跳板机映射），就在这一位填实际值，脚本里的 rsync 和 scp 都会跟着用它。
 
 ## 非交互执行
 
-用于 CI 或一次性命令时，参数直接给，脚本不会提问：
+参数直接给，脚本不会提问：
 
 ```bash
-bash b-native.sh 10.0.0.5 8081
-bash b-docker.sh 10.0.0.5 ugeek/webdav:latest 8081 8080
+bash b-native.sh 10.0.0.5                        # 只给 IP，其余全问
+bash b-native.sh 10.0.0.5 22                     # A 走 22
+bash b-native.sh 10.0.0.5 2222 8081 /data/dav    # 全给，不问
+
+bash b-docker.sh 10.0.0.5 ugeek/webdav:latest
+bash b-docker.sh 10.0.0.5 ugeek/webdav:latest 22 8081 8080 /data/dav
 ```
 
 没有终端（`[ -t 0 ]` 为假）时，`a-collect.sh` 会用默认路径静默执行；缺必填项则直接报错退出，不会挂住。
