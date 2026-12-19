@@ -98,6 +98,15 @@ if [ -z "$CF_Zone_ID" ] && [ -z "${CF_Account_ID:-}" ]; then
   [ -n "$CF_Zone_ID" ] || die "Zone ID 为空"
 fi
 
+# 复制粘贴常带进来的空白、换行、回车、引号一律清掉：
+# Authorization 头里多一个 \r 或空格，Cloudflare 就回 6111 "Invalid format for Authorization header"，
+# acme.sh 再把它含糊地报成 "invalid domain"
+CF_Token="$(printf '%s' "$CF_Token" | tr -d "[:space:]\"'")"
+CF_Zone_ID="$(printf '%s' "$CF_Zone_ID" | tr -d "[:space:]\"'")"
+CF_Account_ID="$(printf '%s' "${CF_Account_ID:-}" | tr -d "[:space:]\"'")"
+[ -n "$CF_Token" ] || die "CF_Token 清理后为空"
+info "Token 长度 ${#CF_Token} 位（正常是 40 位）"
+
 export CF_Token
 [ -n "$CF_Zone_ID" ] && export CF_Zone_ID
 [ -n "${CF_Account_ID:-}" ] && export CF_Account_ID

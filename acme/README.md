@@ -62,7 +62,7 @@ vi /root/issue-letsencrypt-cert.sh     # 改顶部「配置区」
 | 现象 | 原因 / 处理 |
 |---|---|
 | 退出码非 0 | 日志在 `~/.acme.sh/issue-<时间>.log`；多为 Token 权限不对、Zone ID 不匹配、域名不在该 zone |
-| 日志里出现 `invalid domain` | `dns_cf.sh` 的 `_get_root` 拿不到 zone：Token 缺 `Zone → Zone → Read`，或 `CF_Zone_ID` 填成了 Account ID。新版脚本会在签发前预检并直接报 Cloudflare 的原始错误 |
+| 日志里出现 `invalid domain` | `dns_cf.sh` 的 `_get_root` 拿不到 zone。看 `~/.acme.sh/acme.sh.log` 里 `zones/` 那次请求的 `response`：`6111 Invalid format for Authorization header` = Token 带着空白/回车/引号（脚本已自动清理）；`code 10000/9109` 一类 = Token 权限不足或不对；`Invalid zone identifier` = Zone ID 错。新版脚本会在签发前预检并直接报 Cloudflare 的原始错误 |
 | 退出码 2 | 证书还在有效期内被跳过，不是失败；要立刻重签改 `FORCE=1` 或加 `-f` |
 | `account.conf` 里没有 `SAVED_CF_Token` | 续期时会拿不到凭据，检查该文件或重填一次 |
 
