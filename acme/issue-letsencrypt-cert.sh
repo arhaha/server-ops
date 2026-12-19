@@ -102,6 +102,20 @@ export CF_Token
 [ -n "$CF_Zone_ID" ] && export CF_Zone_ID
 [ -n "${CF_Account_ID:-}" ] && export CF_Account_ID
 
+# ---------- 预检：先拿 Token + Zone ID 问一次 Cloudflare，失败就直接说原因 ----------
+# 不做这一步的话，凭据不对时 acme.sh 只会报一句含糊的 "invalid domain"
+if [ -n "$CF_Zone_ID" ] && command -v curl >/dev/null 2>&1; then
+  resp="$(curl -s --max-time 15 -H "Authorization: Bearer $CF_Token" \
+    "https://api.cloudflare.com/client/v4/zones/${CF_Zone_ID}" || true)"
+  if printf '%s' "$resp" | grep -q '"success":true'; then
+    zone_name="$(printf '%s' "$resp" | grep -o '"name":"[^"]*"' | head -n 1 | sed 's/.*:"//; s/"$//')"
+    info "Cloudflare 预检通过：Zone ID 对应的域名是 ${zone_name:-<未解析出>}"
+  else
+    err_msg="$(printf '%s' "$resp" | grep -o '"message":"[^"]*"' | head -n 1 | sed 's/.*:"//; s/"$//')"
+    die "Cloudflare 预检失败：${err_msg:-空响应，检查网络}。请确认 CF_Token 同时有 Zone→Zone→Read 与 Zone→DNS→Edit 权限（范围限该 zone），且 CF_Zone_ID 是该域名的 Zone ID 而不是 Account ID"
+  fi
+fi
+
 # ---------- 签发 ----------
 say "开始签发：${DOMAINS[*]}"
 LOG="$ACME_HOME/issue-$(date +%Y%m%d-%H%M%S).log"
