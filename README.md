@@ -5,7 +5,8 @@
 | 目录 | 内容 |
 |---|---|
 | `webdav/` | nginx WebDAV 迁移（A→B）：收集材料、原生 nginx 接住、Docker 接住 |
-| _（预留）_ | 备份、容器、证书等，按主题并列新增 |
+| `acme/` | Cloudflare DNS API 模式申请 / 续期 Let's Encrypt 证书（不依赖 80/443 端口） |
+| _（预留）_ | 备份、容器等，按主题并列新增 |
 
 ## 怎么用
 
