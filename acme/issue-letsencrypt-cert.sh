@@ -105,7 +105,7 @@ CF_Token="$(printf '%s' "$CF_Token" | tr -d "[:space:]\"'")"
 CF_Zone_ID="$(printf '%s' "$CF_Zone_ID" | tr -d "[:space:]\"'")"
 CF_Account_ID="$(printf '%s' "${CF_Account_ID:-}" | tr -d "[:space:]\"'")"
 [ -n "$CF_Token" ] || die "CF_Token 清理后为空"
-info "Token 长度 ${#CF_Token} 位（正常是 40 位）"
+info "Token 长度 ${#CF_Token} 位（Cloudflare Token 长度不固定，这里只用于发现被截断/带空白的情况）"
 
 export CF_Token
 [ -n "$CF_Zone_ID" ] && export CF_Zone_ID
@@ -174,11 +174,18 @@ if crontab -l 2>/dev/null | grep -q "acme.sh"; then
 else
   info "· 没检测到 acme.sh 的 cron 任务，执行一次：$ACME --install-cronjob"
 fi
-if grep -q "SAVED_CF_Token=" "$ACCT_CONF" 2>/dev/null; then
-  info "· 凭据已保存在 $ACCT_CONF，续期时自动复用"
-else
-  info "· 注意：$ACCT_CONF 里没看到 SAVED_CF_Token，续期可能拿不到凭据，检查一下该文件"
-fi
+# 凭据存储位置取决于 acme.sh 的 dns_cf 钩子：
+# 带 CF_Zone_ID 时存进域名 conf（续期会 source 它），否则存进 account.conf（SAVED_CF_Token）
+CONF_OK=0
+for f in "$ACCT_CONF" \
+  "$ACME_HOME/$MAIN/$MAIN.conf" \
+  "$ACME_HOME/${MAIN}_ecc/$MAIN.conf"; do
+  if [ -f "$f" ] && grep -qE "^(SAVED_)?CF_Token=" "$f"; then
+    CONF_OK=1
+    info "· 凭据已保存在 $f，续期时自动复用"
+  fi
+done
+[ "$CONF_OK" -eq 1 ] || info "· 注意：account.conf 和域名 conf 里都没看到 CF_Token，续期可能拿不到凭据，检查一下"
 if [ -f "$FULLCHAIN" ]; then
   info "· 装到服务上（路径按实际改）：$ACME --install-cert -d $MAIN${ECC_NOTE} \\"
   info "      --key-file <私钥路径> --fullchain-file <证书路径> --reloadcmd \"systemctl reload nginx\""
